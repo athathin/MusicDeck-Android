@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain HTTP only matters for the phone link (MusicDeck on the PC, on the home network, by its address); everything
+     else MusicDeck opens is https. Android can't limit cleartext to home addresses, so it's allowed and the app only
+     ever sends plain HTTP to the PC address the user picked. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
