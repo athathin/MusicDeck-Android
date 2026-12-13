@@ -251,9 +251,38 @@ object Playlists {
         return listOf(
             Playlist("Most played", withStats.filter { it.second.plays > 0 }.sortedWith(compareByDescending<Pair<Song, Stats.Entry>> { it.second.plays }.thenByDescending { it.second.last }).take(50).map { it.first }, smart = true, note = "Your 50 most played songs"),
             Playlist("Recently added", songs.filter { it.added >= monthAgo }.sortedByDescending { it.added }, smart = true, note = "Added in the last 30 days"),
-            Playlist("Recently played", withStats.filter { it.second.plays > 0 }.sortedByDescending { it.second.last }.take(50).map { it.first }, smart = true, note = "The last 50 songs you played"),
+            Playlist("Recently played", recentlyPlayed(songs, withStats, now), smart = true, note = "The last 50 songs you played or streamed, here or on the PC"),
             Playlist("Not played in a while", withStats.filter { it.second.last < monthAgo }.sortedWith(compareBy<Pair<Song, Stats.Entry>> { it.second.last }.thenBy { it.first.artist }).map { it.first }, smart = true, note = "Never played, or not in 30 days"),
         ) + own(songs, now)
+    }
+
+    /**
+     * The last [count] different songs played, newest first: own songs and streams alike, on this phone or the PC (the play
+     * history both write). Own songs played before the history existed come from the play counts. Same as the PC's.
+     */
+    fun recentlyPlayed(songs: List<Song>, withStats: List<Pair<Song, Stats.Entry>>, now: Long, count: Int = 50): List<Song> {
+        val byFile = HashMap<String, Song>()
+        val byName = HashMap<String, Song>()
+        for (song in songs) {
+            byFile.putIfAbsent(File(song.id).name.lowercase(), song)
+            byName.putIfAbsent(song.nameKey, song)
+        }
+        val picked = ArrayList<Pair<Song, Long>>()
+        val seen = HashSet<String>()
+        for (play in runCatching { History.since(now - 120L * 24 * 3600 * 1000) }.getOrDefault(emptyList()).sortedByDescending { it.at }) {
+            val id = Streaming.songIdFromLink(play.id)
+            val song = if (id != null) Song(id = id, title = play.title, artist = play.artist, album = play.album, seconds = play.seconds)
+                else byFile[play.id.lowercase()] ?: byName[nameKeyOf(play.artist, play.title)]
+            if (song == null || !seen.add(song.key)) continue
+            picked += song to play.at
+            if (picked.size >= count) break
+        }
+        if (picked.size < count)
+            for ((song, stat) in withStats.filter { it.second.plays > 0 }.sortedByDescending { it.second.last }) {
+                if (picked.size >= count) break
+                if (seen.add(song.key)) picked += song to stat.last
+            }
+        return picked.sortedByDescending { it.second }.map { it.first }
     }
 
     /** Your own smart playlists, filled from your songs by their rules. */
