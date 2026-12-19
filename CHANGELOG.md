@@ -3,10 +3,23 @@
 What changed in each version of MusicDeck. The newest version is always on the
 [releases page](https://github.com/athathin/MusicDeck-Android/releases/latest), and MusicDeck installs it by itself (Settings › System).
 
+## 0.3.1 (19 Dec 2026)
+
+Changed:
+- Now playing: the ⋮ menu moved to the top right (where the sleep timer button was) and has the sleep timer in it.
+  Add to playlist and Download are buttons at the bottom right, next to the devices button. Play next and Add to queue
+  are gone from it (the song is already playing).
+- The devices button and the "Playing on <PC>" name next to it are one button now (tap either).
+
+Fixed:
+- Pausing on the phone sometimes still showed the music playing on the PC, and jumping to another point of a song
+  playing on the PC took several tries: the phone now keeps showing what was asked for until the PC has done it,
+  sends its own changes again if they didn't get there, and sends "play" or "pause" instead of "play/pause".
+
 ## 0.3.0 (19 Dec 2026)
 
 Changed:
-- **Play on another device**, like Spotify: the devices button next to the song playing (in the bar and on Now playing,
+- **Play on another device**: the devices button next to the song playing (in the bar and on Now playing,
   also ⋮ › Devices) moves the music between the phone and the PC mid-song (same queue, same song, same second).
   While it plays on the PC, the phone's play, pause, skip, seek, shuffle, repeat, queue and song taps run the PC, and
   "Playing on <PC>" shows under the song. The PC's MusicDeck has the same button, so it can take the music back or play
@@ -16,7 +29,7 @@ Changed:
 ## 0.2.1 (19 Dec 2026)
 
 - Downloads "Best" (the new default): YouTube's Opus audio saved as .opus, tagged with title, artist and cover; Edit details works on .opus files too.
-- Volume levelling matches Spotify's default level (-14 LUFS, was -16), same as the PC.
+- Volume levelling aims at -14 LUFS (was -16), the usual level of music apps, same as the PC.
 
 ## 0.2.0 (19 Dec 2026)
 

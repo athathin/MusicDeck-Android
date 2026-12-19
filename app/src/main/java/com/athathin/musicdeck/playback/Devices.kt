@@ -27,9 +27,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 
 /**
- * Where the music plays, like Spotify's devices: this phone, or MusicDeck on the paired PC. While it plays on the PC the
+ * Where the music plays: this phone, or MusicDeck on the paired PC. While it plays on the PC the
  * phone's controls ([Controls]) run the PC's player and show its song. The other way round, the phone keeps asking the PC
  * (POST /phone, which waits there) for things to do, so the PC's own devices button can move the music here and control it.
  */
@@ -57,7 +58,6 @@ object Devices {
     val visible = MutableStateFlow(false)
 
     private var pollJob: Job? = null
-    private var pushJob: Job? = null
     private var started = false
 
     val paired get() = MusicApp.prefs.pcToken.isNotEmpty() && MusicApp.prefs.pcAddress.isNotEmpty()
@@ -86,6 +86,7 @@ object Devices {
                 val state = local()
                 // a quick hello first (the sheet shows the PC as there at once), then waiting there for things to do
                 val commands = withContext(Dispatchers.IO) { PcLink.sync(prefs.pcAddress, prefs.pcToken, state, wait = _reachable.value) }
+                sent(state)
                 _reachable.value = true
                 failures = 0
                 commands.forEach { run(it) }
@@ -110,17 +111,48 @@ object Devices {
         found.firstOrNull { it.name == name }?.let { MusicApp.prefs.pcAddress = it.address }
     }
 
+    private var pushJob: Job? = null
+    private var lastSent: DeviceState? = null
+    private var lastSentAt = 0L
+
+    /**
+     * Tells the PC what the phone plays, a moment after it changed. The player reports small things many times a second
+     * (the volume levelling), so only a real change is sent: the song, playing or not, the queue, shuffle, repeat, the
+     * volume, or a jump in the song. A send already on its way isn't put off by newer changes (it reads them when it goes).
+     */
     private fun pushSoon() {
-        if (!paired || !_reachable.value) return
-        pushJob?.cancel()
+        if (!paired || pushJob?.isActive == true) return
+        if (!changed(local())) return
+        var ok = false
         pushJob = scope.launch {
             delay(300)
             val prefs = MusicApp.prefs
-            runCatching {
-                val commands = withContext(Dispatchers.IO) { PcLink.sync(prefs.pcAddress, prefs.pcToken, local(), wait = false) }
-                commands.forEach { run(it) }
+            // once more a moment later if it didn't get there (the PC would show the old state until the next long ask)
+            for (attempt in 0..1) {
+                val state = local()
+                val sent = runCatching {
+                    val commands = withContext(Dispatchers.IO) { PcLink.sync(prefs.pcAddress, prefs.pcToken, state, wait = false) }
+                    sent(state)
+                    _reachable.value = true
+                    commands.forEach { run(it) }
+                }
+                if (sent.isSuccess) { ok = true; break }
+                delay(2000)
             }
         }
+        // something that changed while it was on its way goes in the next one (not while the PC isn't answering:
+        // the next long ask brings it then)
+        pushJob?.invokeOnCompletion { if (ok) scope.launch { pushSoon() } }
+    }
+
+    private fun sent(state: DeviceState) { lastSent = state; lastSentAt = System.currentTimeMillis() }
+
+    private fun changed(now: DeviceState): Boolean {
+        val was = lastSent ?: return true
+        if (now.copy(position = 0.0, duration = 0.0, queue = emptyList()) != was.copy(position = 0.0, duration = 0.0, queue = emptyList())) return true
+        if (now.queue.size != was.queue.size || now.queue.firstOrNull() != was.queue.firstOrNull()) return true
+        val expected = was.position + if (was.state == "playing") (System.currentTimeMillis() - lastSentAt) / 1000.0 else 0.0
+        return kotlin.math.abs(now.position - expected) > 1.5
     }
 
     /** What the phone plays, for the PC. Main thread. */
@@ -276,8 +308,7 @@ object Devices {
                 val prefs = MusicApp.prefs
                 try {
                     val s = withContext(Dispatchers.IO) { PcLink.state(prefs.pcAddress, prefs.pcToken) }
-                    _pc.value = s
-                    pcAt = System.currentTimeMillis()
+                    keepAsked(s)?.let { _pc.value = it; pcAt = System.currentTimeMillis() }
                     failures = 0
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -304,19 +335,48 @@ object Devices {
     fun send(c: LinkCommand, quiet: Boolean = false) {
         val s = _pc.value
         if (s != null && !quiet) {
+            val now = pcPosition() / 1000.0
             _pc.value = when (c.`do`) {
-                "toggle" -> s.copy(state = if (s.state == "playing" || s.state == "loading") "paused" else "playing", position = pcPosition() / 1000.0).also { pcAt = System.currentTimeMillis() }
-                "seek" -> s.copy(position = c.value ?: 0.0).also { pcAt = System.currentTimeMillis() }
+                "pause" -> s.copy(state = "paused", position = now).also { expect("paused", null) }
+                "play" -> s.copy(state = "playing", position = now).also { expect("playing", null) }
+                "seek" -> s.copy(position = c.value ?: 0.0).also { expect(expectState, c.value ?: 0.0) }
                 "shuffle" -> s.copy(shuffle = !s.shuffle)
                 "repeat" -> s.copy(repeat = when (s.repeat) { "off" -> "all"; "all" -> "one"; else -> "off" })
                 else -> s
             }
+            pcAt = System.currentTimeMillis()
         }
         val prefs = MusicApp.prefs
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { PcLink.control(prefs.pcAddress, prefs.pcToken, c) } }
-                .onFailure { if (!quiet) _problem.value = "$pcName didn't answer" }
+            // one at a time, in order (a quick pause then play mustn't arrive the other way round)
+            sending.withLock {
+                runCatching { withContext(Dispatchers.IO) { PcLink.control(prefs.pcAddress, prefs.pcToken, c) } }
+                    .onFailure { if (!quiet) _problem.value = "$pcName didn't answer" }
+            }
         }
+    }
+
+    private val sending = kotlinx.coroutines.sync.Mutex()
+
+    // what the controls here just asked the PC for: an answer that doesn't show it yet was on its way before it got there
+    private var expectState: String? = null
+    private var expectPosition: Double? = null
+    private var expectUntil = 0L
+
+    private fun expect(state: String?, position: Double?) {
+        expectState = state
+        expectPosition = position
+        expectUntil = System.currentTimeMillis() + 4000
+    }
+
+    /** The PC's answer, or null while it doesn't show yet what was just asked for (up to 4 s). */
+    private fun keepAsked(s: DeviceState): DeviceState? {
+        if (expectState == null && expectPosition == null) return s
+        if (System.currentTimeMillis() > expectUntil) { expect(null, null); return s }
+        val stateOk = expectState.let { it == null || (if (it == "playing") s.state == "playing" || s.state == "loading" else s.state == it) }
+        val positionOk = expectPosition == null || kotlin.math.abs(s.position * 1000 - pcPosition()) < 2500
+        if (stateOk && positionOk) { expect(null, null); return s }
+        return null
     }
 
     /** Where the PC is in its song (ms), counted on from its last answer while it plays. */
@@ -383,7 +443,7 @@ object Controls {
         else Engine.player.duration.takeIf { it > 0 } ?: ((Engine.now.value.song?.seconds ?: 0.0) * 1000).toLong()
 
     fun seekTo(ms: Long) = if (onPc) send("seek", ms / 1000.0) else Engine.seekTo(ms)
-    fun toggle() = if (onPc) send("toggle") else Engine.toggle()
+    fun toggle() = if (onPc) send(if (now.value.playing) "pause" else "play") else Engine.toggle()
     fun next() = if (onPc) send("next") else Engine.next()
     fun previous() = if (onPc) send("previous") else Engine.previous()
     fun toggleShuffle() = if (onPc) send("shuffle") else Engine.toggleShuffle()

@@ -275,22 +275,25 @@ fun SongRow(vm: MainViewModel, s: Song, playing: Boolean, favorite: Boolean, onC
         IconButton(onClick = { Playlists.setFavorite(s, !favorite) }) {
             Icon(if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (favorite) "Favorite" else "Not a favorite", tint = if (favorite) Pd.Accent else Pd.Muted)
         }
-        SongMenu(vm, listOf(s), extra)
+        SongMenu(vm, listOf(s), extra = extra)
     }
 }
 
 @Composable
-fun SongMenu(vm: MainViewModel, songs: List<Song>, extra: (@Composable ColumnScope.(() -> Unit) -> Unit)? = null) {
+fun SongMenu(vm: MainViewModel, songs: List<Song>, playing: Boolean = false, extra: (@Composable ColumnScope.(() -> Unit) -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
     val activity = androidx.compose.ui.platform.LocalContext.current as? MainActivity
     Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, "More", tint = Pd.Muted) }
+        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, "More", tint = if (playing) Pd.Text else Pd.Muted) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text("Play next") }, leadingIcon = { Icon(Icons.Filled.SkipNext, null) }, onClick = { Controls.playNext(songs); vm.say("Plays next"); open = false })
-            DropdownMenuItem(text = { Text("Add to queue") }, leadingIcon = { Icon(Icons.Filled.AddToQueue, null) }, onClick = { Controls.addToQueue(songs); vm.say("Added to the queue"); open = false })
-            DropdownMenuItem(text = { Text("Add to playlist…") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) }, onClick = { vm.addingToPlaylist = songs; open = false })
+            // the song playing (Now playing): it's already in the queue, and Add to playlist and Download are buttons there
+            if (!playing) {
+                DropdownMenuItem(text = { Text("Play next") }, leadingIcon = { Icon(Icons.Filled.SkipNext, null) }, onClick = { Controls.playNext(songs); vm.say("Plays next"); open = false })
+                DropdownMenuItem(text = { Text("Add to queue") }, leadingIcon = { Icon(Icons.Filled.AddToQueue, null) }, onClick = { Controls.addToQueue(songs); vm.say("Added to the queue"); open = false })
+                DropdownMenuItem(text = { Text("Add to playlist…") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) }, onClick = { vm.addingToPlaylist = songs; open = false })
+            }
             val streams = songs.filter { it.isStream }
-            if (streams.isNotEmpty())
+            if (streams.isNotEmpty() && !playing)
                 DropdownMenuItem(text = { Text(if (streams.size == 1) "Download" else "Download ${streams.size} songs") }, leadingIcon = { Icon(Icons.Filled.Download, null) },
                     onClick = { vm.download(streams); open = false })
             if (songs.size == 1)
@@ -686,7 +689,7 @@ private fun MiniPlayer(vm: MainViewModel, now: com.athathin.musicdeck.playback.N
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(s.title, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.basicMarquee(initialDelayMillis = 2500, repeatDelayMillis = 2500))
-                if (onPc) PlayingOn(12.5) else Muted(s.artistOrUnknown, 12.5)
+                if (onPc) PlayingOn(12.5, Modifier.clickable { vm.devices = true }) else Muted(s.artistOrUnknown, 12.5)
             }
             DeviceButton(vm, onPc)
             if (now.loading) CircularProgressIndicator(Modifier.size(22.dp).padding(2.dp), strokeWidth = 2.dp)
@@ -713,8 +716,9 @@ private fun NowPlaying(vm: MainViewModel, now: com.athathin.musicdeck.playback.N
                     TextButton(onClick = { vm.nowTab = i }) { Text(label, color = if (vm.nowTab == i) Pd.Text else Pd.Muted, fontWeight = if (vm.nowTab == i) FontWeight.SemiBold else FontWeight.Normal) }
                 }
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = { sleepDialog = true }) {
-                    Icon(Icons.Filled.Bedtime, "Sleep timer", tint = if (now.sleepAt != null || now.sleepAfterSong) Pd.AccentSoft else Pd.Text)
+                SongMenu(vm, listOf(s), playing = true) { close ->
+                    DropdownMenuItem(text = { Text("Sleep timer…") }, leadingIcon = { Icon(Icons.Filled.Bedtime, null, tint = if (now.sleepAt != null || now.sleepAfterSong) Pd.AccentSoft else Pd.Text) },
+                        onClick = { sleepDialog = true; close() })
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -739,7 +743,6 @@ private fun NowPlaying(vm: MainViewModel, now: com.athathin.musicdeck.playback.N
                 IconButton(onClick = { Playlists.setFavorite(s, !fav) }) {
                     Icon(if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "Favorite", tint = if (fav) Pd.Accent else Pd.Text)
                 }
-                SongMenu(vm, listOf(s))
             }
             var dragging by remember { mutableStateOf<Float?>(null) }
             Slider(
@@ -768,11 +771,12 @@ private fun NowPlaying(vm: MainViewModel, now: com.athathin.musicdeck.playback.N
                         tint = if (now.repeat != androidx.media3.common.Player.REPEAT_MODE_OFF) Pd.AccentSoft else Pd.Text)
                 }
             }
-            // like Spotify: where it plays, under the controls
+            // under the controls: where it plays (left), add to a playlist and download (right)
             val onPc by Devices.onPc.collectAsState()
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                DeviceButton(vm, onPc)
-                if (onPc) PlayingOn(13.5)
+                DeviceChip(vm, onPc, Modifier.weight(1f))
+                IconButton(onClick = { vm.addingToPlaylist = listOf(s) }) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to playlist") }
+                if (s.isStream) IconButton(onClick = { vm.download(listOf(s)) }) { Icon(Icons.Filled.Download, "Download") }
             }
         }
     }
