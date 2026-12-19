@@ -18,9 +18,9 @@ data class TagEdit(
         comment == null && cover == null && !removeCover
 }
 
-/** Writes tags into MP3 (ID3v2) and M4A files, keeping everything it isn't told to change (lyrics, other tags). */
+/** Writes tags into MP3 (ID3v2), M4A and Opus (.opus, Vorbis comments) files, keeping everything it isn't told to change (lyrics, other tags). */
 object Tags {
-    fun canEdit(path: String) = File(path).extension.lowercase() in setOf("mp3", "m4a", "mp4", "aac")
+    fun canEdit(path: String) = File(path).extension.lowercase() in setOf("mp3", "m4a", "mp4", "aac", "opus")
 
     /** Returns false when the file couldn't be changed (left as it was). */
     fun write(file: File, edit: TagEdit): Boolean {
@@ -28,6 +28,7 @@ object Tags {
         return when (file.extension.lowercase()) {
             "mp3" -> Id3Tags.write(file, edit)
             "m4a", "mp4", "aac" -> Mp4Tags.write(file, edit)
+            "opus" -> OggOpus.write(file, edit)
             else -> false
         }
     }

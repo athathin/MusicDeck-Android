@@ -9,7 +9,7 @@ import kotlin.math.pow
  * are levelled as they play. Same target and limits as the PC.
  */
 object Loudness {
-    const val TARGET_LUFS = -16.0
+    const val TARGET_LUFS = -14.0   // Spotify's default ("Normal") level, same as the PC
     private const val MAX_UP_DB = 9.0
     private const val MAX_DOWN_DB = -12.0
     private const val PEAK_ROOM = 0.98

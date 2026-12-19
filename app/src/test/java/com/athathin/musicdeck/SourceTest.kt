@@ -50,8 +50,8 @@ class SourceTest {
     }
 
     @Test fun loudnessLikeThePc() {
-        assertEquals(1.0, com.athathin.musicdeck.data.Loudness.gain(-16.0, 0.5), 0.001)
-        assertEquals(Math.pow(10.0, -4 / 20.0), com.athathin.musicdeck.data.Loudness.gain(-12.0, 1.0), 0.001)
+        assertEquals(1.0, com.athathin.musicdeck.data.Loudness.gain(-14.0, 0.5), 0.001)
+        assertEquals(Math.pow(10.0, -2 / 20.0), com.athathin.musicdeck.data.Loudness.gain(-12.0, 1.0), 0.001)
         assertEquals(Math.pow(10.0, 9 / 20.0), com.athathin.musicdeck.data.Loudness.gain(-40.0, 0.05), 0.001)
         assertEquals(0.98 / 0.7, com.athathin.musicdeck.data.Loudness.gain(-22.0, 0.7), 0.001)
         val parsed = com.athathin.musicdeck.data.Loudness.parse("# MusicDeck loudness\nArtist/Song.mp3\t1234\t-9.50\t0.9990\nbad line\n")

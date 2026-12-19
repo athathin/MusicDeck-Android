@@ -53,9 +53,16 @@ class Prefs(context: Context) {
     var searchSource: String
         get() = p.getString("searchSource", "youtube")!!
         set(v) = edit { putString("searchSource", v) }
-    /** Downloads: "normal" (AAC 128 kbps) or "small" (AAC about 50 kbps). */
+    /** Downloads: "best" (YouTube's Opus as .opus, about 130 kbps), "normal" (AAC 128 kbps) or "small" (AAC about 50 kbps). */
     var downloadQuality: String
-        get() = p.getString("downloadQuality", "normal")!!
+        get() {
+            // 0.2.1 made Best the default: a "normal" left from before (the old default) becomes it once
+            if (!p.getBoolean("bestQualityOnce", false)) {
+                if (p.getString("downloadQuality", "normal") == "normal") edit { putString("downloadQuality", "best") }
+                edit { putBoolean("bestQualityOnce", true) }
+            }
+            return p.getString("downloadQuality", "best")!!
+        }
         set(v) = edit { putString("downloadQuality", v) }
 
     /** Seconds songs fade into each other (0: off). */

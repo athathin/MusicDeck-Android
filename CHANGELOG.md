@@ -3,6 +3,11 @@
 What changed in each version of MusicDeck. The newest version is always on the
 [releases page](https://github.com/athathin/MusicDeck-Android/releases/latest), and MusicDeck installs it by itself (Settings › System).
 
+## 0.2.1 (19 Dec 2026)
+
+- Downloads "Best" (the new default): YouTube's Opus audio saved as .opus, tagged with title, artist and cover; Edit details works on .opus files too.
+- Volume levelling matches Spotify's default level (-14 LUFS, was -16), same as the PC.
+
 ## 0.2.0 (19 Dec 2026)
 
 New:

@@ -153,7 +153,7 @@ private fun StreamingPage(changed: () -> Unit) {
     }
     Kit.Heading("Downloads")
     Kit.Card {
-        Pick("Downloads", listOf("normal" to "Normal (AAC, 128 kbps, about 1 MB a minute)", "small" to "Smaller files (AAC, about 50 kbps)"), prefs.downloadQuality) { prefs.downloadQuality = it; changed() }
+        Pick("Downloads", listOf("best" to "Best (Opus, about 130 kbps, saved as .opus)", "normal" to "Normal (AAC, 128 kbps, about 1 MB a minute)", "small" to "Smaller files (AAC, about 50 kbps)"), prefs.downloadQuality) { prefs.downloadQuality = it; changed() }
         Kit.Note("⋮ on a streamed song › Download saves it to Music/Downloads (.m4a with title, artist and cover). Playlists with it then play the file, also offline, and SyncDeck brings it to the PC.")
     }
     Kit.SwitchCard("Kept playlists save on mobile data too", "A playlist's ⋮ › Keep on this phone saves its streamed songs by itself, also new ones a followed playlist gets, so it plays with no internet. Off: only on Wi-Fi.", prefs.keepOnMobile) { prefs.keepOnMobile = it; changed(); if (it) Keeper.sync() }

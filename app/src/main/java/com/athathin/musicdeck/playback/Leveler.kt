@@ -101,7 +101,7 @@ class Leveler : BaseAudioProcessor() {
     override fun onFlush() { resetPending = true }
 
     companion object {
-        const val TARGET = 0.16
+        const val TARGET = 0.17   // about -15.4 dBFS RMS: songs come out near -14 LUFS, like the PC
         const val MAX_UP = 2.8
         const val MAX_DOWN = 0.25
         const val PEAK_ROOM = 0.92

@@ -19,8 +19,9 @@ import kotlinx.coroutines.launch
 import okhttp3.Request
 
 /**
- * Saving streamed songs into <music folder>/Downloads as "Artist - Title.m4a" (AAC: plays everywhere, also on the PC once
- * SyncDeck brings it there), with title, artist and cover written in. Playlists with the YouTube link get the file instead.
+ * Saving streamed songs into <music folder>/Downloads as "Artist - Title.opus" (Best: YouTube's Opus, repacked by [OggOpus])
+ * or ".m4a" (AAC; SoundCloud, and the smaller qualities), both play here and on the PC once SyncDeck brings them there,
+ * with title, artist and cover written in. Playlists with the YouTube link get the file instead.
  * One at a time, in the order asked. The same names and folder as the PC app's downloads.
  */
 object Downloads {
@@ -54,18 +55,19 @@ object Downloads {
 
     fun folder() = File(root(), FOLDER)
 
-    fun fileName(s: Song): String {
+    fun fileName(s: Song, extension: String? = null): String {
         var name = if (s.artist.isNotEmpty()) "${s.artist} - ${s.title}" else s.title
         name = name.replace(Regex("""[\\/:*?"<>|\x00-\x1f]"""), "_").trim().trimEnd('.')
         if (name.length > 120) name = name.take(120).trim()
         // Bandcamp's streams are MP3s (saved as they are); everything else is AAC
-        return name.ifEmpty { s.streamId.replace(Regex("""[\\/:*?"<>|]"""), "_") } + if (s.id.startsWith(Streaming.BANDCAMP)) ".mp3" else ".m4a"
+        return name.ifEmpty { s.streamId.replace(Regex("""[\\/:*?"<>|]"""), "_") } +
+            (extension ?: if (s.id.startsWith(Streaming.BANDCAMP)) ".mp3" else ".m4a")
     }
 
     /** The saved file for a streamed song: the same artist and title in the library, or the file name downloads use. */
     fun fileFor(s: Song): String? =
         Library.songs.value.firstOrNull { !it.isStream && it.nameKey == s.nameKey }?.id
-            ?: File(folder(), fileName(s)).takeIf { it.exists() }?.path
+            ?: listOf(null, ".opus").map { File(folder(), fileName(s, it)) }.firstOrNull { it.exists() }?.path
 
     /** Queues streamed songs (ones saved or waiting already are skipped); returns how many were added. */
     @Synchronized
@@ -129,35 +131,62 @@ object Downloads {
         val source = Spotify.match(song)
         if (!source.isStream) return source.id
         val soundCloud = source.id.startsWith(Streaming.SOUNDCLOUD)
-        val url = if (soundCloud) Sources.saveUrl(source.id) else Streaming.audioUrl(source.streamId, if (quality() == "small") "dl-small" else "dl-normal")
+        val best = source.isYouTube && quality() == "best"
+        val url = when {
+            soundCloud -> Sources.saveUrl(source.id)
+            best -> Streaming.audioUrl(source.streamId, "best")
+            else -> Streaming.audioUrl(source.streamId, if (quality() == "small") "dl-small" else "dl-normal")
+        }
+        val tags = { TagEdit(title = song.title, artist = song.artist, comment = Streaming.link(song.streamId), cover = cover(song) ?: cover(source)) }
+        val opus = File(dir, fileName(song, ".opus"))
+        val opusPart = File(dir, ".pending-" + opus.name)
         try {
             // SoundCloud comes in pieces (HLS): joined into one file
-            if (soundCloud) Hls.save(url, part) { pct -> state(song.streamId, "$pct%") } else {
-            val length = length(url)
-            part.outputStream().buffered(1 shl 16).use { out ->
-                var done = 0L
-                var last = -1
-                while (done < length) {
-                    val data = fetch(url, done, minOf(done + PIECE, length) - 1)
-                    out.write(data)
-                    done += data.size
-                    val pct = (done * 100 / length).toInt()
-                    if (pct != last) { last = pct; state(song.streamId, "$pct%") }
+            if (soundCloud) Hls.save(url, part) { pct -> state(song.streamId, "$pct%") } else fetchAll(url, part, song.streamId)
+            if (best && part.inputStream().use { OggOpus.isWebm(ByteArray(4).also { b -> it.read(b) }) }) {
+                // Opus in a .webm: repacked as .opus, tagged as it's written
+                try {
+                    opusPart.writeBytes(OggOpus.fromWebm(part.readBytes(), tags()))
+                    part.delete()
+                    if (opus.exists()) opus.delete()
+                    if (!opusPart.renameTo(opus)) throw IOException("Couldn't name the file.")
+                    MediaScannerConnection.scanFile(app, arrayOf(opus.path), null, null)
+                    return opus.path
+                } catch (e: OggOpus.NotOpus) {
+                    // a .webm this can't repack: the AAC one instead
+                    opusPart.delete()
+                    fetchAll(Streaming.audioUrl(source.streamId, "dl-normal"), part, song.streamId)
                 }
             }
-            }
             // title, artist, the link and the cover: M4A (YouTube, SoundCloud) and MP3 (Bandcamp) alike
-            runCatching { Tags.write(part, TagEdit(title = song.title, artist = song.artist, comment = Streaming.link(song.streamId), cover = cover(song) ?: cover(source))) }
+            runCatching { Tags.write(part, tags()) }
             if (file.exists()) file.delete()
             if (!part.renameTo(file)) throw IOException("Couldn't name the file.")
         } catch (e: Exception) {
             part.delete()
+            opusPart.delete()
             Streaming.forget(source.streamId)
             throw e
         }
         // into Android's music library (the songs list picks it up from there)
         MediaScannerConnection.scanFile(app, arrayOf(file.path), null, null)
         return file.path
+    }
+
+    /** Downloads [url] into [file] a piece at a time, telling the song's progress. */
+    private suspend fun fetchAll(url: String, file: File, id: String) {
+        val length = length(url)
+        file.outputStream().buffered(1 shl 16).use { out ->
+            var done = 0L
+            var last = -1
+            while (done < length) {
+                val data = fetch(url, done, minOf(done + PIECE, length) - 1)
+                out.write(data)
+                done += data.size
+                val pct = (done * 100 / length).toInt()
+                if (pct != last) { last = pct; state(id, "$pct%") }
+            }
+        }
     }
 
     private fun length(url: String): Long {
