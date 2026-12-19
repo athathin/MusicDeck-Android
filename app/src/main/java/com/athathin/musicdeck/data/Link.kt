@@ -58,51 +58,72 @@ data class LinkSong(
     }
 }
 
-/** Songs for the PC's queue (listening together): after the one playing, or at the end. */
-@Serializable
-data class LinkAdd(val items: List<LinkSong>, val next: Boolean)
-
 @Serializable
 data class LinkQueue(val items: List<LinkSong> = emptyList(), val index: Int = 0, val position: Double = 0.0, val playing: Boolean = false)
 
-/** What the PC is playing. */
+/**
+ * One thing for a device to do, sent either way (the same as the PC's `LinkCommand`): toggle, play, pause, next, previous,
+ * seek (value s), volume (value 0–1), shuffle, repeat, playAt (to), remove (to), move (value → to), clear, load (queue,
+ * shuffle), add (items, value 1 = next), radio (items[0]), sleep (value minutes, -1 end of song, 0 off; to = fade s),
+ * take (queue: you play now), give (send me your queue: I play now). Queue places count from the whole queue's start.
+ */
 @Serializable
-data class PcState(
+data class LinkCommand(
+    val `do`: String,
+    val value: Double? = null,
+    val to: Int? = null,
+    val queue: LinkQueue? = null,
+    val items: List<LinkSong>? = null,
+    val shuffle: Boolean? = null,
+)
+
+/** What a device plays (the same as the PC's `DeviceState`): the song, where it is, and a piece of the queue around it. */
+@Serializable
+data class DeviceState(
+    val name: String = "",
     val song: LinkSong? = null,
+    /** playing, loading, paused or stopped. */
     val state: String = "stopped",
     val position: Double = 0.0,
     val duration: Double = 0.0,
     val volume: Double = 1.0,
     val shuffle: Boolean = false,
+    /** off, all or one. */
     val repeat: String = "off",
+    val queue: List<LinkSong> = emptyList(),
+    val queueStart: Int = 0,
     val index: Int = -1,
     val count: Int = 0,
-    val next: LinkSong? = null,
-)
+) {
+    companion object {
+        /** The piece of the queue a device sends: a few songs back, then up to 200 ahead (the same as the PC). */
+        fun window(index: Int, count: Int): IntRange {
+            val start = (index - 20).coerceIn(0, maxOf(0, count))
+            return start until minOf(count, maxOf(start, index) + 200)
+        }
+    }
+}
 
-/** What the PC's speakers play right now, for listening together: [position] (s) was right at [at] (ms, the PC's clock). */
 @Serializable
-data class TogetherState(
-    val song: LinkSong? = null,
-    val next: LinkSong? = null,
-    val state: String = "stopped",
-    val position: Double = 0.0,
-    val duration: Double = 0.0,
-    val at: Double = 0.0,
-)
+data class PhoneSync(val state: DeviceState, val wait: Boolean)
+
+@Serializable
+private data class SyncAnswer(val commands: List<LinkCommand> = emptyList())
 
 @Serializable
 data class FoundPc(val name: String, val address: String)
 
 /**
- * The phone link: talks to MusicDeck on the PC (Settings › Phone link there) on the home network: port 47870, paired once
- * with the code the PC shows; the PC's token goes with every request.
+ * The phone link: talks to MusicDeck on the PC (Settings › Phone there) on the home network: port 47870, paired once
+ * with the code the PC shows; the PC's token goes with every request. See playback/Devices for what it's used for.
  */
 object PcLink {
     const val PORT = 47870
     private const val DISCOVER = "MusicDeck-Discover-1"
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
     private val http = OkHttpClient.Builder().connectTimeout(4, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).build()
+    /** For POST /phone, which the PC holds up to 25 s while there's nothing to do. */
+    private val waiting = http.newBuilder().readTimeout(40, TimeUnit.SECONDS).build()
     private val jsonType = "application/json".toMediaType()
 
     class NotPaired(message: String) : IOException(message)
@@ -137,11 +158,11 @@ object PcLink {
 
     private fun base(address: String) = "http://${if (address.contains(':') && !address.startsWith("[")) "[$address]" else address}:$PORT"
 
-    private fun call(address: String, token: String?, path: String, body: String? = null): String {
+    private fun call(address: String, token: String?, path: String, body: String? = null, client: OkHttpClient = http): String {
         val b = Request.Builder().url(base(address) + path)
         if (!token.isNullOrEmpty()) b.header("Authorization", "Bearer $token")
         if (body != null) b.post(body.toRequestBody(jsonType))
-        http.newCall(b.build()).execute().use { r ->
+        client.newCall(b.build()).execute().use { r ->
             val text = r.body?.string().orEmpty()
             val error = runCatching { ((json.parseToJsonElement(text) as JsonObject)["error"] as? JsonPrimitive)?.content }.getOrNull()
             if (r.code == 401) throw NotPaired(error ?: "Pair again with the PC.")
@@ -164,28 +185,18 @@ object PcLink {
         return (o["token"] as? JsonPrimitive)?.content ?: throw IOException("The PC didn't pair.")
     }
 
-    fun state(address: String, token: String): PcState = json.decodeFromString(PcState.serializer(), call(address, token, "/state"))
+    /** What the PC plays. Blocks. */
+    fun state(address: String, token: String): DeviceState = json.decodeFromString(DeviceState.serializer(), call(address, token, "/state"))
 
-    fun together(address: String, token: String): TogetherState = json.decodeFromString(TogetherState.serializer(), call(address, token, "/together"))
+    /** One of the controls, on the PC. Blocks. */
+    fun control(address: String, token: String, c: LinkCommand): String = call(address, token, "/control", json.encodeToString(LinkCommand.serializer(), c))
 
-    fun control(address: String, token: String, what: String, value: Double? = null) {
-        val body = buildJsonObject { put("do", what); if (value != null) put("value", value) }.toString()
-        call(address, token, "/control", body)
-    }
+    /** The PC's queue; the PC stops and its controls come here. Blocks. */
+    fun give(address: String, token: String): LinkQueue = json.decodeFromString(LinkQueue.serializer(), control(address, token, LinkCommand("give")))
 
-    /** The PC's queue (take: the PC pauses, the music carries on here). */
-    fun queue(address: String, token: String, take: Boolean): LinkQueue =
-        json.decodeFromString(LinkQueue.serializer(), call(address, token, if (take) "/queue?take=1" else "/queue"))
-
-    /** Plays this queue on the PC. */
-    fun send(address: String, token: String, q: LinkQueue) {
-        call(address, token, "/queue", json.encodeToString(LinkQueue.serializer(), q))
-    }
-
-    /** Adds songs to the PC's queue; returns how many it could play. Blocks. */
-    fun add(address: String, token: String, a: LinkAdd): Int =
-        runCatching { ((json.parseToJsonElement(call(address, token, "/queue/add", json.encodeToString(LinkAdd.serializer(), a))) as JsonObject)["songs"] as? JsonPrimitive)?.content?.toIntOrNull() }
-            .getOrElse { throw it } ?: 0
+    /** Tells the PC what the phone plays; with [wait], waits there (up to 25 s) for things to do. Blocks. */
+    fun sync(address: String, token: String, state: DeviceState, wait: Boolean): List<LinkCommand> =
+        json.decodeFromString(SyncAnswer.serializer(), call(address, token, "/phone", json.encodeToString(PhoneSync.serializer(), PhoneSync(state, wait)), if (wait) waiting else http)).commands
 
     fun cover(address: String, token: String): ByteArray? = runCatching {
         http.newCall(Request.Builder().url(base(address) + "/cover").header("Authorization", "Bearer $token").build()).execute().use { r ->

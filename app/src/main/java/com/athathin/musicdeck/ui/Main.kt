@@ -46,6 +46,8 @@ import com.athathin.musicdeck.data.Song
 import com.athathin.musicdeck.data.Stats
 import com.athathin.musicdeck.data.Streaming
 import com.athathin.musicdeck.playback.Engine
+import com.athathin.musicdeck.playback.Controls
+import com.athathin.musicdeck.playback.Devices
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -54,7 +56,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun Screen(vm: MainViewModel, activity: MainActivity) {
     val songs by Library.songs.collectAsState()
-    val now by Engine.now.collectAsState()
+    val now by Controls.now.collectAsState()
     val listsTick by Playlists.changed.collectAsState()
     val statsTick by Stats.changed.collectAsState()
 
@@ -72,7 +74,7 @@ fun Screen(vm: MainViewModel, activity: MainActivity) {
                     Box {
                         IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, "More") }
                         DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                            DropdownMenuItem(text = { Text("PC remote") }, leadingIcon = { Icon(Icons.Filled.Computer, null) }, onClick = { more = false; vm.remote = true })
+                            DropdownMenuItem(text = { Text("Devices") }, leadingIcon = { Icon(Icons.Filled.Devices, null) }, onClick = { more = false; vm.devices = true })
                             DropdownMenuItem(text = { Text("Your year") }, leadingIcon = { Icon(Icons.Filled.BarChart, null) }, onClick = { more = false; vm.year = true })
                             DropdownMenuItem(text = { Text("Statistics") }, leadingIcon = { Icon(Icons.Filled.Insights, null) }, onClick = { more = false; vm.stats = true })
                             DropdownMenuItem(text = { Text("Find duplicates") }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) }, onClick = { more = false; vm.duplicates = true })
@@ -87,7 +89,7 @@ fun Screen(vm: MainViewModel, activity: MainActivity) {
         },
         bottomBar = {
             Column(Modifier.background(Pd.Panel)) {
-                if (now.song != null) MiniPlayer(now) { vm.nowPlaying = true; vm.nowTab = 0 }
+                if (now.song != null) MiniPlayer(vm, now) { vm.nowPlaying = true; vm.nowTab = 0 }
                 NavigationBar(containerColor = Pd.Panel) {
                     for ((p, icon) in listOf(Page.Songs to Icons.Filled.MusicNote, Page.Albums to Icons.Filled.Album, Page.Playlists to Icons.AutoMirrored.Filled.QueueMusic, Page.Stream to Icons.Filled.Public)) {
                         NavigationBarItem(selected = vm.page == p, onClick = { if (vm.page == p) { vm.album = null; vm.playlist = null }; vm.page = p }, icon = { Icon(icon, null) }, label = { Text(p.name) })
@@ -108,10 +110,10 @@ fun Screen(vm: MainViewModel, activity: MainActivity) {
                 LaunchedEffect(text) {
                     delay(4500)
                     if (vm.message == text) vm.message = null
-                    if (Engine.now.value.problem == text) Engine.clearProblem()
+                    if (Controls.now.value.problem == text) Controls.clearProblem()
                 }
                 Snackbar(Modifier.align(Alignment.BottomCenter).padding(12.dp), containerColor = Pd.Key, contentColor = Pd.Text,
-                    action = { TextButton(onClick = { vm.message = null; Engine.clearProblem() }) { Text("OK") } }) { Text(text) }
+                    action = { TextButton(onClick = { vm.message = null; Controls.clearProblem() }) { Text("OK") } }) { Text(text) }
             }
         }
     }
@@ -119,7 +121,7 @@ fun Screen(vm: MainViewModel, activity: MainActivity) {
     LaunchedEffect(Unit) { com.athathin.musicdeck.data.Downloads.news.collect { vm.say(it) } }
     if (vm.nowPlaying) NowPlaying(vm, now, listsTick)
     if (vm.settings) SettingsScreen(vm, activity, songs.size)
-    if (vm.remote) RemoteScreen(vm)
+    if (vm.devices) DevicesSheet(vm)
     if (vm.year) YearScreen(vm)
     if (vm.stats) StatsScreen(vm)
     if (vm.duplicates) DuplicatesScreen(vm, songs)
@@ -224,16 +226,16 @@ private fun SongsPage(vm: MainViewModel, activity: MainActivity, songs: List<Son
         }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Muted(if (vm.search.isNotBlank()) "${shown.size} found" + (if (inLyrics.isNotEmpty()) " · ${inLyrics.size} by lyrics" else "") else songCount(songs.size), 13, Modifier.weight(1f))
-            TextButton(onClick = { Engine.playList(shown, (shown.indices).random(), shuffle = true) }) {
+            TextButton(onClick = { Controls.playList(shown, (shown.indices).random(), shuffle = true) }) {
                 Icon(Icons.Filled.Shuffle, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Shuffle")
             }
-            Button(onClick = { Engine.playList(shown, 0, shuffle = false) }, contentPadding = PaddingValues(horizontal = 14.dp)) {
+            Button(onClick = { Controls.playList(shown, 0, shuffle = false) }, contentPadding = PaddingValues(horizontal = 14.dp)) {
                 Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Play all")
             }
         }
         if (inLyrics.isNotEmpty()) Muted(inLyrics.take(2).joinToString("   ") { (s, line) -> "${s.title}: “${line.trim()}”" }, 12.5,
             Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp))
-        SongList(vm, shown, now, listsTick, onPlay = { Engine.playList(shown, it) })
+        SongList(vm, shown, now, listsTick, onPlay = { Controls.playList(shown, it) })
     }
 }
 
@@ -284,24 +286,15 @@ fun SongMenu(vm: MainViewModel, songs: List<Song>, extra: (@Composable ColumnSco
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, "More", tint = Pd.Muted) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            val together = com.athathin.musicdeck.playback.Together.status.collectAsState().value.on
-            if (together) {
-                // listening together: the PC's queue is the one both play
-                val pc = com.athathin.musicdeck.playback.Together.pcName ?: "the PC"
-                fun share(next: Boolean) { open = false; vm.shareWithPc(songs, next) }
-                DropdownMenuItem(text = { Text("Play next on $pc") }, leadingIcon = { Icon(Icons.Filled.SkipNext, null) }, onClick = { share(true) })
-                DropdownMenuItem(text = { Text("Add to $pc's queue") }, leadingIcon = { Icon(Icons.Filled.AddToQueue, null) }, onClick = { share(false) })
-            } else {
-                DropdownMenuItem(text = { Text("Play next") }, leadingIcon = { Icon(Icons.Filled.SkipNext, null) }, onClick = { Engine.playNext(songs); vm.say("Plays next"); open = false })
-                DropdownMenuItem(text = { Text("Add to queue") }, leadingIcon = { Icon(Icons.Filled.AddToQueue, null) }, onClick = { Engine.addToQueue(songs); vm.say("Added to the queue"); open = false })
-            }
+            DropdownMenuItem(text = { Text("Play next") }, leadingIcon = { Icon(Icons.Filled.SkipNext, null) }, onClick = { Controls.playNext(songs); vm.say("Plays next"); open = false })
+            DropdownMenuItem(text = { Text("Add to queue") }, leadingIcon = { Icon(Icons.Filled.AddToQueue, null) }, onClick = { Controls.addToQueue(songs); vm.say("Added to the queue"); open = false })
             DropdownMenuItem(text = { Text("Add to playlist…") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) }, onClick = { vm.addingToPlaylist = songs; open = false })
             val streams = songs.filter { it.isStream }
             if (streams.isNotEmpty())
                 DropdownMenuItem(text = { Text(if (streams.size == 1) "Download" else "Download ${streams.size} songs") }, leadingIcon = { Icon(Icons.Filled.Download, null) },
                     onClick = { vm.download(streams); open = false })
             if (songs.size == 1)
-                DropdownMenuItem(text = { Text("Start radio") }, leadingIcon = { Icon(Icons.Filled.Radio, null) }, onClick = { Engine.startRadio(songs[0]); vm.say("Radio: songs like ${songs[0].title}"); open = false })
+                DropdownMenuItem(text = { Text("Start radio") }, leadingIcon = { Icon(Icons.Filled.Radio, null) }, onClick = { Controls.startRadio(songs[0]); vm.say("Radio: songs like ${songs[0].title}"); open = false })
             if (songs.size == 1 && !songs[0].isStream && com.athathin.musicdeck.data.Tags.canEdit(songs[0].id) && java.io.File(songs[0].id).exists())
                 DropdownMenuItem(text = { Text("Edit details…") }, leadingIcon = { Icon(Icons.Filled.Edit, null) }, onClick = { vm.editTags = songs[0]; open = false })
             if (songs.size == 1)
@@ -349,7 +342,7 @@ private fun AlbumsPage(vm: MainViewModel, songs: List<Song>, now: com.athathin.m
     if (open != null) {
         BackHandler { vm.album = null }
         val first = open[0]
-        SongList(vm, open, now, listsTick, onPlay = { Engine.playList(open, it) }, header = {
+        SongList(vm, open, now, listsTick, onPlay = { Controls.playList(open, it) }, header = {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Cover(first, 120.dp, 12.dp)
@@ -383,11 +376,11 @@ private fun AlbumsPage(vm: MainViewModel, songs: List<Song>, now: com.athathin.m
 @Composable
 private fun PlayButtons(songs: List<Song>) {
     Row {
-        Button(onClick = { Engine.playList(songs, 0, shuffle = false) }, enabled = songs.isNotEmpty()) {
+        Button(onClick = { Controls.playList(songs, 0, shuffle = false) }, enabled = songs.isNotEmpty()) {
             Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Play")
         }
         Spacer(Modifier.width(8.dp))
-        OutlinedButton(onClick = { Engine.playList(songs, songs.indices.random(), shuffle = true) }, enabled = songs.isNotEmpty()) {
+        OutlinedButton(onClick = { Controls.playList(songs, songs.indices.random(), shuffle = true) }, enabled = songs.isNotEmpty()) {
             Icon(Icons.Filled.Shuffle, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Shuffle")
         }
         var sleepy by remember { mutableStateOf(false) }
@@ -409,8 +402,8 @@ private fun PlaySleepDialog(songs: List<Song>, close: () -> Unit) {
                 for (m in listOf(15, 30, 45, 60, 90)) {
                     Text(if (m < 60) "For $m minutes" else if (m == 60) "For 1 hour" else "For 1.5 hours",
                         Modifier.fillMaxWidth().clickable {
-                            Engine.playList(songs, if (shuffle) songs.indices.random() else 0, shuffle = shuffle)
-                            Engine.sleepIn(m, 120)
+                            Controls.playList(songs, if (shuffle) songs.indices.random() else 0, shuffle = shuffle)
+                            Controls.sleepIn(m, 120)
                             close()
                         }.padding(vertical = 12.dp), fontSize = 16.sp)
                 }
@@ -538,7 +531,7 @@ private fun PlaylistDetail(vm: MainViewModel, p: Playlist, now: com.athathin.mus
             confirmButton = { TextButton(onClick = { pickFolder = false }) { Text("Cancel") } },
         )
     }
-    SongList(vm, p.songs, now, listsTick, onPlay = { Engine.playList(p.songs, it) }, header = {
+    SongList(vm, p.songs, now, listsTick, onPlay = { Controls.playList(p.songs, it) }, header = {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -662,7 +655,7 @@ private fun StreamPage(vm: MainViewModel, now: com.athathin.musicdeck.playback.N
                 "SoundCloud has remixes, DJ sets and new artists (songs it only lets play as 30-second previews are left out); Bandcamp has independent music, mostly whole albums. " +
                 "A Spotify playlist or album link (up to 100 songs) plays each song from your own copy, or else from YouTube. " +
                 "You can also share a link to MusicDeck from the YouTube, SoundCloud or Spotify app.", 13.5, Modifier.padding(16.dp))
-        } else SongList(vm, results, now, listsTick, onPlay = { Engine.playList(results, it) })
+        } else SongList(vm, results, now, listsTick, onPlay = { Controls.playList(results, it) })
     }
 }
 
@@ -674,8 +667,8 @@ private fun rememberPosition(): Pair<Long, Long> {
     var dur by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         while (true) {
-            pos = Engine.player.currentPosition
-            dur = Engine.player.duration.takeIf { it > 0 } ?: ((Engine.now.value.song?.seconds ?: 0.0) * 1000).toLong()
+            pos = Controls.position()
+            dur = Controls.duration()
             delay(250)
         }
     }
@@ -683,20 +676,22 @@ private fun rememberPosition(): Pair<Long, Long> {
 }
 
 @Composable
-private fun MiniPlayer(now: com.athathin.musicdeck.playback.Now, open: () -> Unit) {
+private fun MiniPlayer(vm: MainViewModel, now: com.athathin.musicdeck.playback.Now, open: () -> Unit) {
     val s = now.song ?: return
     val (pos, dur) = rememberPosition()
+    val onPc by Devices.onPc.collectAsState()
     Column(Modifier.clickable(onClick = open)) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Cover(s, 44.dp, 8.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(s.title, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.basicMarquee(initialDelayMillis = 2500, repeatDelayMillis = 2500))
-                Muted(s.artistOrUnknown, 12.5)
+                if (onPc) PlayingOn(12.5) else Muted(s.artistOrUnknown, 12.5)
             }
+            DeviceButton(vm, onPc)
             if (now.loading) CircularProgressIndicator(Modifier.size(22.dp).padding(2.dp), strokeWidth = 2.dp)
-            IconButton(onClick = { Engine.toggle() }) { Icon(if (now.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (now.playing) "Pause" else "Play", Modifier.size(30.dp)) }
-            IconButton(onClick = { Engine.next() }) { Icon(Icons.Filled.SkipNext, "Next") }
+            IconButton(onClick = { Controls.toggle() }) { Icon(if (now.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (now.playing) "Pause" else "Play", Modifier.size(30.dp)) }
+            IconButton(onClick = { Controls.next() }) { Icon(Icons.Filled.SkipNext, "Next") }
         }
         LinearProgressIndicator(progress = { if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth().height(2.dp), color = Pd.Accent, trackColor = Pd.Line)
     }
@@ -750,7 +745,7 @@ private fun NowPlaying(vm: MainViewModel, now: com.athathin.musicdeck.playback.N
             Slider(
                 value = dragging ?: (if (dur > 0) pos.toFloat() / dur else 0f).coerceIn(0f, 1f),
                 onValueChange = { dragging = it },
-                onValueChangeFinished = { dragging?.let { Engine.player.seekTo((it * dur).toLong()) }; dragging = null },
+                onValueChangeFinished = { dragging?.let { Controls.seekTo((it * dur).toLong()) }; dragging = null },
             )
             Row {
                 Muted(time(((dragging?.let { it * dur } ?: pos.toFloat()) / 1000.0)), 12)
@@ -759,19 +754,25 @@ private fun NowPlaying(vm: MainViewModel, now: com.athathin.musicdeck.playback.N
                 Spacer(Modifier.weight(1f))
                 Muted(if (dur > 0) time(dur / 1000.0) else "", 12)
             }
-            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { Engine.toggleShuffle() }) { Icon(Icons.Filled.Shuffle, "Shuffle", tint = if (now.shuffle) Pd.AccentSoft else Pd.Text) }
-                IconButton(onClick = { Engine.previous() }) { Icon(Icons.Filled.SkipPrevious, "Previous", Modifier.size(34.dp)) }
-                FilledIconButton(onClick = { Engine.toggle() }, modifier = Modifier.size(68.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { Controls.toggleShuffle() }) { Icon(Icons.Filled.Shuffle, "Shuffle", tint = if (now.shuffle) Pd.AccentSoft else Pd.Text) }
+                IconButton(onClick = { Controls.previous() }) { Icon(Icons.Filled.SkipPrevious, "Previous", Modifier.size(34.dp)) }
+                FilledIconButton(onClick = { Controls.toggle() }, modifier = Modifier.size(68.dp)) {
                     if (now.loading) CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
                     else Icon(if (now.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (now.playing) "Pause" else "Play", Modifier.size(38.dp))
                 }
-                IconButton(onClick = { Engine.next() }) { Icon(Icons.Filled.SkipNext, "Next", Modifier.size(34.dp)) }
-                IconButton(onClick = { Engine.cycleRepeat() }) {
+                IconButton(onClick = { Controls.next() }) { Icon(Icons.Filled.SkipNext, "Next", Modifier.size(34.dp)) }
+                IconButton(onClick = { Controls.cycleRepeat() }) {
                     Icon(if (now.repeat == androidx.media3.common.Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
                         when (now.repeat) { androidx.media3.common.Player.REPEAT_MODE_ALL -> "Repeat all"; androidx.media3.common.Player.REPEAT_MODE_ONE -> "Repeat this song"; else -> "Repeat off" },
                         tint = if (now.repeat != androidx.media3.common.Player.REPEAT_MODE_OFF) Pd.AccentSoft else Pd.Text)
                 }
+            }
+            // like Spotify: where it plays, under the controls
+            val onPc by Devices.onPc.collectAsState()
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                DeviceButton(vm, onPc)
+                if (onPc) PlayingOn(13.5)
             }
         }
     }
@@ -821,7 +822,7 @@ private fun LyricsView(vm: MainViewModel, s: Song, pos: Long) {
                 fontSize = if (lyrics.timed) 22.sp else 17.sp,
                 fontWeight = if (lyrics.timed) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (!lyrics.timed) Pd.Text else if (i == line) Pd.Text else if (i < line) Pd.Faint else Pd.Muted,
-                modifier = Modifier.fillMaxWidth().clickable(enabled = lyrics.timed) { Engine.player.seekTo(maxOf(0L, at + delay)) }.padding(vertical = if (lyrics.timed) 8.dp else 3.dp),
+                modifier = Modifier.fillMaxWidth().clickable(enabled = lyrics.timed) { Controls.seekTo(maxOf(0L, at + delay)) }.padding(vertical = if (lyrics.timed) 8.dp else 3.dp),
             )
         }
         item {
@@ -850,17 +851,17 @@ private fun QueueView(vm: MainViewModel, now: com.athathin.musicdeck.playback.No
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Muted("${now.queue.size} songs · ${maxOf(0, now.queue.size - now.index - 1)} to come", 13, Modifier.weight(1f))
-            TextButton(onClick = { Engine.clearQueue() }) { Text("Clear") }
+            TextButton(onClick = { Controls.clearQueue() }) { Text("Clear") }
             TextButton(onClick = { vm.newPlaylistWith(now.queue) }) { Text("Save as playlist") }
         }
         val state = rememberLazyListState(initialFirstVisibleItemIndex = maxOf(0, now.index - 1))
         val favorites = remember(listsTick) { Playlists.favoriteKeys() }
         LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
             itemsIndexed(now.queue, key = { i, s -> "$i|${s.id}" }) { i, s ->
-                SongRow(vm, s, i == now.index, s.key in favorites, onClick = { Engine.playAt(i) }) { close ->
-                    DropdownMenuItem(text = { Text("Remove from the queue") }, leadingIcon = { Icon(Icons.Filled.RemoveCircleOutline, null) }, onClick = { Engine.removeFromQueue(i); close() })
-                    if (i > 0) DropdownMenuItem(text = { Text("Move up") }, leadingIcon = { Icon(Icons.Filled.ArrowUpward, null) }, onClick = { Engine.moveInQueue(i, i - 1); close() })
-                    if (i < now.queue.size - 1) DropdownMenuItem(text = { Text("Move down") }, leadingIcon = { Icon(Icons.Filled.ArrowDownward, null) }, onClick = { Engine.moveInQueue(i, i + 1); close() })
+                SongRow(vm, s, i == now.index, s.key in favorites, onClick = { Controls.playAt(i) }) { close ->
+                    DropdownMenuItem(text = { Text("Remove from the queue") }, leadingIcon = { Icon(Icons.Filled.RemoveCircleOutline, null) }, onClick = { Controls.removeFromQueue(i); close() })
+                    if (i > 0) DropdownMenuItem(text = { Text("Move up") }, leadingIcon = { Icon(Icons.Filled.ArrowUpward, null) }, onClick = { Controls.moveInQueue(i, i - 1); close() })
+                    if (i < now.queue.size - 1) DropdownMenuItem(text = { Text("Move down") }, leadingIcon = { Icon(Icons.Filled.ArrowDownward, null) }, onClick = { Controls.moveInQueue(i, i + 1); close() })
                 }
             }
         }
@@ -876,13 +877,13 @@ private fun SleepDialog(now: com.athathin.musicdeck.playback.Now, close: () -> U
             Column {
                 for (m in listOf(15, 30, 45, 60, 90, 120)) {
                     Text(if (m < 60) "In $m minutes" else if (m == 60) "In 1 hour" else "In ${m / 60.0} hours".replace(".0 ", " "),
-                        Modifier.fillMaxWidth().clickable { Engine.sleepIn(m); close() }.padding(vertical = 12.dp), fontSize = 16.sp)
+                        Modifier.fillMaxWidth().clickable { Controls.sleepIn(m); close() }.padding(vertical = 12.dp), fontSize = 16.sp)
                 }
-                Text("At the end of this song", Modifier.fillMaxWidth().clickable { Engine.sleepAtEndOfSong(); close() }.padding(vertical = 12.dp), fontSize = 16.sp,
+                Text("At the end of this song", Modifier.fillMaxWidth().clickable { Controls.sleepAtEndOfSong(); close() }.padding(vertical = 12.dp), fontSize = 16.sp,
                     color = if (now.sleepAfterSong) Pd.AccentSoft else Pd.Text)
             }
         },
-        confirmButton = { if (now.sleepAt != null || now.sleepAfterSong) TextButton(onClick = { Engine.cancelSleep(); close() }) { Text("Turn off") } },
+        confirmButton = { if (now.sleepAt != null || now.sleepAfterSong) TextButton(onClick = { Controls.cancelSleep(); close() }) { Text("Turn off") } },
         dismissButton = { TextButton(onClick = close) { Text("Close") } },
     )
 }

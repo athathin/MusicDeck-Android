@@ -13,8 +13,8 @@ android {
         applicationId = "com.athathin.musicdeck"
         minSdk = 26          // Android 8.0
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.2.1"
+        versionCode = 14
+        versionName = "0.3.0"
     }
 
     buildTypes {

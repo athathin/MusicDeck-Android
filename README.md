@@ -30,7 +30,7 @@ MusicDeck for Android plays the songs in the phone's Music folder, with the same
 - **Kept playlists**: a playlist's streamed songs saved on the phone, also new ones it gets.
 - **Lyrics** (synced .lrc or the song's tags, or online if you allow it), **smart playlists**, **sleep timer**.
 - **Tags**: edit them, find covers, check tags, find duplicates.
-- **With the PC**: play the PC's music on your home network, or listen together; plays counted on both.
+- **With the PC**: play on the phone or the PC like Spotify's devices, and control either one from the other; plays counted on both.
 
 ## Downloads
 

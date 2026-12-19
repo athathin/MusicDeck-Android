@@ -121,6 +121,8 @@ object Engine {
     private var radioSeed: String? = null
     /** Something changed that a home-screen widget shows. */
     var onChange: (() -> Unit)? = null
+    /** Anything about playing changed (the PC is told: see Devices). */
+    var onLink: (() -> Unit)? = null
 
     fun init(context: Context, prefs: Prefs) {
         if (started) return
@@ -178,9 +180,10 @@ object Engine {
 
         player.addListener(object : Player.Listener {
             override fun onEvents(p: Player, events: Player.Events) {
-                if (p.isPlaying) heard = true
+                if (p.isPlaying) { heard = true; Devices.playingHere() }
                 publish()
                 onChange?.invoke()
+                onLink?.invoke()
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -188,7 +191,7 @@ object Engine {
                 val before = playingSong
                 val i = player.currentMediaItemIndex
                 val forward = i == playingIndex + 1 || (i == 0 && playingIndex == player.mediaItemCount - 1 && playingIndex > 0)
-                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && before != null && heard && !counted && !quietSkip && !following && forward)
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && before != null && heard && !counted && !quietSkip && forward)
                     runCatching { com.athathin.musicdeck.data.Skips.add(before) }
                 quietSkip = false
                 playingSong = current()
@@ -269,17 +272,14 @@ object Engine {
     /** The next seek to the next song isn't the listener's skip (a trim's end, a song that failed). */
     private var quietSkip = false
 
-    /** How a song plays: its own speed (its trim line) times [factor] (listening together evens out drift with it). */
-    private fun params(t: com.athathin.musicdeck.data.Trim?, factor: Float = 1f): PlaybackParameters {
+    /** How a song plays: its own speed (its trim line). */
+    private fun params(t: com.athathin.musicdeck.data.Trim?): PlaybackParameters {
         val speed = (t?.speed ?: 1.0).toFloat()
-        return PlaybackParameters(speed * factor, if (t == null || t.keepPitch) 1f else speed)
+        return PlaybackParameters(speed, if (t == null || t.keepPitch) 1f else speed)
     }
 
     /** The playing song's own speed (1: as it is). */
     val songSpeed: Double get() = trim?.speed ?: 1.0
-
-    /** Listening together: the song's speed times [factor]. */
-    fun followSpeed(factor: Float) { player.playbackParameters = params(trim, factor) }
 
     /** The speed window's slider: the playing song plays like this until it's saved or put back ([trimChanged]). */
     fun previewSpeed(speed: Double, keepPitch: Boolean) {
@@ -291,14 +291,13 @@ object Engine {
         trim = current()?.let { runCatching { com.athathin.musicdeck.data.Trims.forSong(it) }.getOrNull() }
         player.playbackParameters = params(trim)
         val start = trim?.startMs ?: 0
-        // following the PC: it plays the trims, the phone keeps to its place
-        if (start > 0 && !following && player.currentPosition < start - 500) player.seekTo(start)
+        if (start > 0 && player.currentPosition < start - 500) player.seekTo(start)
     }
 
     /** Past a trimmed song's end: on to the next one (or stop at the start of it, at the end of the queue). */
     private fun trimEnd() {
         val end = trim?.endMs ?: return
-        if (following || !player.isPlaying || player.currentPosition < end) return
+        if (!player.isPlaying || player.currentPosition < end) return
         when {
             player.repeatMode == Player.REPEAT_MODE_ONE -> player.seekTo(trim?.startMs ?: 0)
             player.hasNextMediaItem() -> { quietSkip = true; player.seekToNextMediaItem() }
@@ -378,7 +377,7 @@ object Engine {
      * YouTube's mix for it (your own copies play when you have them); otherwise your songs by the same artist, then any.
      */
     fun extendRadio(force: Boolean = false) {
-        if ((!prefs.radio && !force) || following || player.repeatMode != Player.REPEAT_MODE_OFF || radioBusy) return
+        if ((!prefs.radio && !force) || player.repeatMode != Player.REPEAT_MODE_OFF || radioBusy) return
         val seed = current() ?: return
         if (player.currentMediaItemIndex < player.mediaItemCount - 1 || radioSeed == seed.id) return
         radioSeed = seed.id
@@ -433,7 +432,9 @@ object Engine {
         save()
     }
 
-    // ---------- the phone link ----------
+    // ---------- the phone link (see Devices) ----------
+
+    fun seekTo(ms: Long) = player.seekTo(maxOf(0L, ms))
 
     fun toLink(root: File): LinkQueue = LinkQueue(
         items = queueSongs().map { LinkSong.of(it, root) },
@@ -441,33 +442,6 @@ object Engine {
         position = player.currentPosition / 1000.0,
         playing = player.isPlaying,
     )
-
-    // ---------- listening together (see Together) ----------
-
-    /** The PC decides what plays: no radio. */
-    @Volatile var following = false
-
-    /** Plays [song] from [startMs] with [next] after it (so the change to it has no gap). Main thread. */
-    fun followLoad(song: Song, next: Song?, startMs: Long, play: Boolean) {
-        unshuffled = null
-        radioSeed = null
-        player.setMediaItems(listOfNotNull(song, next).map(::item), 0, startMs.coerceAtLeast(0))
-        player.playbackParameters = params(runCatching { com.athathin.musicdeck.data.Trims.forSong(song) }.getOrNull())
-        player.prepare()
-        player.playWhenReady = play
-        clearProblem()
-    }
-
-    /** Makes [next] the song after the one playing (or nothing after it). Main thread. */
-    fun followNext(next: Song?) {
-        val i = player.currentMediaItemIndex
-        if (i < 0) return
-        val after = if (i + 1 < player.mediaItemCount) player.getMediaItemAt(i + 1).mediaId else null
-        if (after == next?.id && player.mediaItemCount == i + (if (next == null) 1 else 2)) return
-        if (i + 1 < player.mediaItemCount) player.removeMediaItems(i + 1, player.mediaItemCount)
-        if (i > 0) player.removeMediaItems(0, i)
-        if (next != null) player.addMediaItem(item(next))
-    }
 
     fun currentId(): String? = current()?.id
 

@@ -3,6 +3,16 @@
 What changed in each version of MusicDeck. The newest version is always on the
 [releases page](https://github.com/athathin/MusicDeck-Android/releases/latest), and MusicDeck installs it by itself (Settings › System).
 
+## 0.3.0 (19 Dec 2026)
+
+Changed:
+- **Play on another device**, like Spotify: the devices button next to the song playing (in the bar and on Now playing,
+  also ⋮ › Devices) moves the music between the phone and the PC mid-song (same queue, same song, same second).
+  While it plays on the PC, the phone's play, pause, skip, seek, shuffle, repeat, queue and song taps run the PC, and
+  "Playing on <PC>" shows under the song. The PC's MusicDeck has the same button, so it can take the music back or play
+  it on the phone. Pairing with a PC is in the same place: Devices › Connect to a PC.
+- This replaces the old PC remote screen, Move the music and Listen together. The PC needs MusicDeck 0.5.0 or newer.
+
 ## 0.2.1 (19 Dec 2026)
 
 - Downloads "Best" (the new default): YouTube's Opus audio saved as .opus, tagged with title, artist and cover; Edit details works on .opus files too.

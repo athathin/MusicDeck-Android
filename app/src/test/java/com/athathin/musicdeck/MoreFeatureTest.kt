@@ -13,7 +13,6 @@ import com.athathin.musicdeck.data.TagEdit
 import com.athathin.musicdeck.data.Trim
 import com.athathin.musicdeck.data.Trims
 import com.athathin.musicdeck.playback.Alarm
-import com.athathin.musicdeck.playback.Together
 import java.io.File
 import java.nio.file.Files
 import java.time.ZoneId
@@ -149,9 +148,16 @@ class MoreFeatureTest {
         assertEquals(ZonedDateTime.of(2026, 12, 19, 7, 0, 0, 0, zone), Alarm.nextAt(7 * 60, setOf(6), saturdayNoon))
     }
 
-    @Test fun listeningTogetherFollowsASongPlayedFaster() {
-        // the PC was at 10 s two seconds ago, playing at 1.25×: it's 2.5 s further now
-        assertEquals(12_500.0, Together.expectedMs(10.0, 1_000.0, true, 0.0, 3_000, 0, 1.25), 1e-6)
-        assertEquals(12_000.0, Together.expectedMs(10.0, 1_000.0, true, 0.0, 3_000, 0), 1e-6)
+    @Test fun devicesSendThePiecesThePcExpects() {
+        // the queue window: 20 songs back, 200 ahead, inside the queue
+        assertEquals(0 until 0, com.athathin.musicdeck.data.DeviceState.window(-1, 0))
+        assertEquals(0 until 205, com.athathin.musicdeck.data.DeviceState.window(5, 500))
+        assertEquals(280 until 500, com.athathin.musicdeck.data.DeviceState.window(300, 500))
+        // the PC reads "do", "to" and "queue" (camelCase, like its own LinkCommand)
+        val json = kotlinx.serialization.json.Json { explicitNulls = false }
+        val text = json.encodeToString(com.athathin.musicdeck.data.LinkCommand.serializer(), com.athathin.musicdeck.data.LinkCommand("playAt", to = 7))
+        assertEquals("""{"do":"playAt","to":7}""", text)
+        val back = json.decodeFromString(com.athathin.musicdeck.data.LinkCommand.serializer(), """{"do":"take","queue":{"items":[{"path":"a.mp3","title":"A"}],"index":0,"position":12.5,"playing":true}}""")
+        assertEquals(12.5, back.queue!!.position, 1e-9)
     }
 }

@@ -41,6 +41,7 @@ class MusicApp : Application() {
             com.athathin.musicdeck.data.Loudness.root = { prefs.musicFolder }
             com.athathin.musicdeck.data.Lyrics.musicRoot = { prefs.musicFolder }
             Engine.init(app, prefs)
+            com.athathin.musicdeck.playback.Devices.start(app)
             com.athathin.musicdeck.data.Keeper.init(app, prefs)
             Engine.onChange = { com.athathin.musicdeck.playback.Widget.update(app, force = false) }
             scope.launch { reload(app) }

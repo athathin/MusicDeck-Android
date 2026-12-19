@@ -138,10 +138,6 @@ class Prefs(context: Context) {
         set(v) = edit { putBoolean("lyricsOnline", v) }
 
     /** The paired PC (phone link): its address, name and the token it gave. */
-    /** Listening together: the phone plays this much earlier (+) or later (−) than measured, in ms (Bluetooth speakers lag). */
-    var togetherNudgeMs: Int
-        get() = p.getInt("togetherNudge", 0)
-        set(v) = edit { putInt("togetherNudge", v) }
 
     var pcAddress: String
         get() = p.getString("pcAddress", "")!!

@@ -29,7 +29,8 @@ class MainViewModel : ViewModel() {
     var nowPlaying by mutableStateOf(false)
     var nowTab by mutableStateOf(0)   // 0 cover, 1 lyrics, 2 queue
     var settings by mutableStateOf(false)
-    var remote by mutableStateOf(false)
+    /** The devices sheet (play on this phone or the PC) is open. */
+    var devices by mutableStateOf(false)
     var year by mutableStateOf(false)
     /** The song whose lyrics are being written (the lyrics editor layer), and a count of saves so views read them again. */
     var editLyrics by mutableStateOf<com.athathin.musicdeck.data.Song?>(null)
@@ -61,13 +62,6 @@ class MainViewModel : ViewModel() {
     private var streamJob: Job? = null
 
     fun say(text: String) { message = text }
-
-    /** Listening together: songs into the PC's queue. */
-    fun shareWithPc(songs: List<com.athathin.musicdeck.data.Song>, next: Boolean) {
-        viewModelScope.launch {
-            say(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.athathin.musicdeck.playback.Together.share(songs, next) })
-        }
-    }
 
     /** Searches YouTube (or opens a pasted link); [playFirst] plays the first result like a music bot's "play". */
     fun streamSearch(query: String = streamQuery, playFirst: Boolean = false) {
