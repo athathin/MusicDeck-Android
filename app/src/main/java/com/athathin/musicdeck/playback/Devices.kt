@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -51,6 +52,9 @@ object Devices {
 
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem
+
+    /** MusicDeck is on screen: only then is the PC asked every second what it plays. */
+    val visible = MutableStateFlow(false)
 
     private var pollJob: Job? = null
     private var pushJob: Job? = null
@@ -267,6 +271,8 @@ object Devices {
         pollJob = scope.launch {
             var failures = 0
             while (isActive && _onPc.value) {
+                // off screen nothing shows the PC's song: wait until MusicDeck is opened again
+                if (!visible.value) { visible.first { it }; failures = 0 }
                 val prefs = MusicApp.prefs
                 try {
                     val s = withContext(Dispatchers.IO) { PcLink.state(prefs.pcAddress, prefs.pcToken) }

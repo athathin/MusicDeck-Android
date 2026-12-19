@@ -62,7 +62,8 @@ object Trims {
 
     private fun load(music: File): Map<String, Trim> {
         val f = file(music)
-        val stamp = if (f.exists()) f.lastModified() else 0L
+        // the time and the size: two writes in the same clock tick still differ in size
+        val stamp = if (f.exists()) f.lastModified() * 31 + f.length() else 0L
         if (readFrom == music.path && stamp == readStamp) return map
         val m = HashMap<String, Trim>()
         runCatching {

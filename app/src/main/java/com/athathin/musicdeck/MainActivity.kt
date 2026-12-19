@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        com.athathin.musicdeck.playback.Devices.visible.value = true
         // connecting to the playback service starts it: it shows the notification while music plays, also after the app closes
         controller = MediaController.Builder(this, SessionToken(this, android.content.ComponentName(this, PlaybackService::class.java))).buildAsync()
     }
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        com.athathin.musicdeck.playback.Devices.visible.value = false
         controller?.let { MediaController.releaseFuture(it) }
         controller = null
         Engine.save()
