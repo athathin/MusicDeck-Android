@@ -12,7 +12,7 @@
   <a href="https://github.com/athathin/AppDeck#the-deck-apps">The Deck apps</a>
 </p>
 
-<p align="center"><img src="docs/screenshots/stream.png" width="240" alt="Stream"> <img src="docs/screenshots/updates.png" width="240" alt="Updates"></p>
+<p align="center"><img src="docs/screenshots/stream.png" width="240" alt="Stream"> <img src="docs/screenshots/updates.png" width="240" alt="Settings › System"></p>
 
 MusicDeck for Android plays the songs in the phone's Music folder, with the same playlists as MusicDeck on the PC (SyncDeck keeps the folders the same), lyrics, smart playlists and a sleep timer, and streams from YouTube, SoundCloud and Bandcamp. Playing goes on with the screen off; the notification has the controls.
 
@@ -21,7 +21,7 @@ MusicDeck for Android plays the songs in the phone's Music folder, with the same
 | Feature | Preview |
 | :-- | :-- |
 | **Stream**<br>Search YouTube, SoundCloud or Bandcamp, or paste a link; play it, queue it, or keep it in a playlist. | <a href="docs/screenshots/stream.png"><img src="docs/screenshots/stream.png" width="240" alt="Stream"></a> |
-| **Updates**<br>Settings › Updates: installs new versions by itself, Check now, and the release notes. | <a href="docs/screenshots/updates.png"><img src="docs/screenshots/updates.png" width="240" alt="Updates"></a> |
+| **Settings**<br>Library, playback, equalizer, lyrics and streaming, a light or dark theme, and Settings › System: updates, release notes and uninstall. | <a href="docs/screenshots/updates.png"><img src="docs/screenshots/updates.png" width="240" alt="Settings › System"></a> |
 
 ## Everything it does
 
@@ -40,7 +40,7 @@ MusicDeck for Android plays the songs in the phone's Music folder, with the same
 
 ## Updates
 
-MusicDeck keeps itself up to date from this page's releases (**Settings › Updates**, on by default): once a day, when it opens, it downloads the latest release and hands it to Android's installer, which may ask you to confirm. After an update the **release notes** show what changed, once (*Don't show again* turns that off; Settings shows them any time). [Report a bug, request a feature, or share a thought](https://github.com/athathin/MusicDeck-Android/issues/new/choose).
+MusicDeck keeps itself up to date from this page's releases (**Settings › System**, on by default): once a day, when it opens, it downloads the latest release and hands it to Android's installer, which may ask you to confirm. After an update the **release notes** show what changed, once (*Don't show again* turns that off; Settings shows them any time). [Report a bug, request a feature, or share a thought](https://github.com/athathin/MusicDeck-Android/issues/new/choose).
 
 ## Build from source
 

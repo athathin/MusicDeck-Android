@@ -70,7 +70,11 @@ data class NotesShown(val release: Release, val afterUpdate: Boolean)
 object Updates {
     lateinit var updater: Updater
         private set
-    lateinit var colors: UpdateColors
+    private var colorsOf: () -> UpdateColors = { UpdateColors(Color.Black, Color.DarkGray, Color.Gray, Color.White, Color.LightGray, Color.Blue) }
+    /** The app's colors now (read from Compose state when the app has a light and a dark theme). */
+    val colors: UpdateColors get() = colorsOf()
+    /** False: this edition never updates itself (a Beta); only the release notes are offered. */
+    var selfUpdate = true
         private set
     private lateinit var prefs: SharedPreferences
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -92,8 +96,12 @@ object Updates {
     val app get() = updater.app
     val feedbackUrl get() = "https://github.com/${updater.repo}/issues/new/choose"
 
-    fun init(context: Context, app: String, colors: UpdateColors) {
-        this.colors = colors
+    fun init(context: Context, app: String, colors: UpdateColors) = init(context, app, selfUpdate = true) { colors }
+
+    /** [colors] may read Compose state (a theme that changes); [selfUpdate] false: no checks or installs (a Beta edition). */
+    fun init(context: Context, app: String, selfUpdate: Boolean, colors: () -> UpdateColors) {
+        colorsOf = colors
+        this.selfUpdate = selfUpdate
         if (::prefs.isInitialized) return
         updater = Updater(context.applicationContext, app)
         prefs = context.applicationContext.getSharedPreferences("updates", Context.MODE_PRIVATE)
@@ -107,16 +115,19 @@ object Updates {
         if (seen != null && seen != now && showNotes)
             scope.launch { updater.notesOf(now)?.let { notes = NotesShown(it, afterUpdate = true) } }
 
-        if (auto && System.currentTimeMillis() - prefs.getLong("checked", 0) > 20 * 3600_000L)
+        if (selfUpdate && auto && System.currentTimeMillis() - prefs.getLong("checked", 0) > 20 * 3600_000L)
             scope.launch { delay(5_000); check(quiet = true) }
     }
+
+    /** True once [init] ran (in this process). */
+    val ready get() = ::prefs.isInitialized
 
     fun changeAuto(on: Boolean) { auto = on; prefs.edit().putBoolean("auto", on).apply() }
     fun changeShowNotes(on: Boolean) { showNotes = on; prefs.edit().putBoolean("showNotes", on).apply() }
 
     /** Looks for a release whose version differs. [quiet] = the daily check: says nothing, installs when allowed. */
     fun check(quiet: Boolean = false) {
-        if (busy) return
+        if (busy || !selfUpdate) return
         busy = true
         if (!quiet) status = "Looking for updates…"
         scope.launch {
@@ -137,7 +148,7 @@ object Updates {
     }
 
     fun install(release: Release) {
-        if (busy) return
+        if (busy || !selfUpdate) return
         busy = true
         offer = null
         status = "Downloading $app ${release.version}…"
@@ -189,12 +200,15 @@ fun UpdatesSection(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Column {
             Text("Updates", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text("New versions of ${Updates.app}, from its GitHub page. You have ${Updates.updater.current}.", color = c.muted, fontSize = 13.sp)
+            Text(if (Updates.selfUpdate) "New versions of ${Updates.app}, from its GitHub page. You have ${Updates.updater.current}."
+                 else "You have ${Updates.app} Beta ${Updates.updater.current}. The Beta doesn't update itself.", color = c.muted, fontSize = 13.sp)
         }
-        SwitchLine("Install updates automatically", "Once a day when ${Updates.app} opens. Android may ask you to confirm.", Updates.auto, Updates::changeAuto)
-        ButtonLine("Check for updates", if (Updates.busy) "Checking…" else "Check now", enabled = !Updates.busy) { Updates.check() }
-        Updates.offer?.let { r ->
-            ButtonLine("${Updates.app} ${r.version} is ready", "Install", enabled = !Updates.busy) { Updates.install(r) }
+        if (Updates.selfUpdate) {
+            SwitchLine("Install updates automatically", "Once a day when ${Updates.app} opens. Android may ask you to confirm.", Updates.auto, Updates::changeAuto)
+            ButtonLine("Check for updates", if (Updates.busy) "Checking…" else "Check now", enabled = !Updates.busy) { Updates.check() }
+            Updates.offer?.let { r ->
+                ButtonLine("${Updates.app} ${r.version} is ready", "Install", enabled = !Updates.busy) { Updates.install(r) }
+            }
         }
         if (Updates.status.isNotEmpty()) Text(Updates.status, color = c.muted, fontSize = 13.sp)
         ButtonLine("Release notes of this version", "Show") { Updates.showCurrentNotes() }

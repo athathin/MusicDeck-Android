@@ -1,5 +1,6 @@
 package com.athathin.musicdeck
 
+import com.athathin.musicdeck.updates.Look
 import com.athathin.musicdeck.updates.UpdateColors
 import com.athathin.musicdeck.updates.Updates
 import com.athathin.musicdeck.updates.UpdatesHost
@@ -48,7 +49,8 @@ class MainActivity : ComponentActivity() {
         // a new song or link is handled once (not again when Android recreates the screen, or from recent apps)
         handled = savedInstanceState?.getString("handled")
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) handle(intent)
-        Updates.init(this, "MusicDeck", UpdateColors(Pd.Background, Pd.Panel, Pd.Line, Pd.Text, Pd.Muted, Pd.Accent))
+        Look.init(this)
+        Updates.init(this, "MusicDeck", selfUpdate = true) { UpdateColors(Pd.Background, Pd.Panel, Pd.Line, Pd.Text, Pd.Muted, Pd.Accent) }
         setContent {
             MusicDeckTheme {
                 UpdatesHost()

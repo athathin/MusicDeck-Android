@@ -1,7 +1,15 @@
 # Changelog
 
 What changed in each version of MusicDeck. The newest version is always on the
-[releases page](https://github.com/athathin/MusicDeck-Android/releases/latest), and MusicDeck installs it by itself (Settings › Updates).
+[releases page](https://github.com/athathin/MusicDeck-Android/releases/latest), and MusicDeck installs it by itself (Settings › System).
+
+## 0.2.0 (19 Dec 2026)
+
+New:
+- **Light theme**: Settings › Appearance has Dark, Light and Follow the phone. The status bar follows too.
+- **Settings like every Deck app**: a list of sections, each opening its own page: Library (the music folder),
+  Playback, Equalizer, Lyrics and Streaming, then Appearance, System (updates, uninstall) and Support.
+- **Uninstall** in Settings › System, with Android's own confirm box.
 
 ## 0.1.1 (13 Dec 2026)
 
