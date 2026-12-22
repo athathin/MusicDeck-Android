@@ -14,7 +14,7 @@ object SavedLinks {
     /** The music folder (the playlists' root unless set). */
     var root: () -> File = { Playlists.root() }
     private var readFrom: String? = null
-    private var readStamp = 0L
+    private var readStamp: Any? = null
     private var map: Map<String, Entry> = emptyMap()
 
     fun folder(music: File = root()) = File(music, ".musicdeck/saved")
@@ -46,7 +46,8 @@ object SavedLinks {
 
     private fun load(music: File): Map<String, Entry> {
         val files = folder(music).listFiles { f -> f.isFile && f.name.endsWith(".tsv") }.orEmpty()
-        val stamp = files.maxOfOrNull { it.lastModified() } ?: 0L
+        // (not only the newest time: SyncDeck brings another device's file with the time it was written there)
+        val stamp = folderStamp(folder(music), ".tsv")
         if (readFrom == music.path && stamp == readStamp) return map
         val m = HashMap<String, Entry>()
         for (f in files) runCatching {

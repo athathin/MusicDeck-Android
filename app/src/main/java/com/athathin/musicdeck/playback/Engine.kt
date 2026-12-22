@@ -105,7 +105,7 @@ object Engine {
     val now: StateFlow<Now> = _now
 
     /** Songs in the queue by id (streams aren't in the library). */
-    private val known = HashMap<String, Song>()
+    private val known = java.util.concurrent.ConcurrentHashMap<String, Song>()   // (the player's loading thread reads it too)
     private var unshuffled: List<Song>? = null
     private var counted = false
     private var retried: String? = null

@@ -101,6 +101,9 @@ object Playlists {
     /** The folder a playlist is grouped under (a line players skip). */
     const val FOLDER_TAG = "#MUSICDECK-FOLDER:"
 
+    // (every change below reads and writes in one go, under the same lock: a download finishing while you edit puts its file into
+    // the playlists on its own thread, and one of the two changes would be lost)
+
     /** Writes a playlist: paths relative to the Playlists folder with forward slashes, the same file the PC writes. */
     @Synchronized
     fun write(name: String, songs: List<Song>, follow: Pair<String, Collection<String>>? = null, folder: String? = null) {
@@ -135,9 +138,11 @@ object Playlists {
         lists.map { it.folder }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
 
     /** Puts a playlist in a folder ("" takes it out). */
+    @Synchronized
     fun setFolder(name: String, folder: String) { get(name)?.let { write(name, it.songs, folder = folder.trim()) } }
 
     /** Renames a folder ("" ungroups its playlists). */
+    @Synchronized
     fun renameFolder(folder: String, newName: String) {
         for (p in all().filter { it.folder.equals(folder, true) }) write(p.name, p.songs, folder = newName.trim())
     }
@@ -153,12 +158,14 @@ object Playlists {
 
     /** A streamed song was saved: every playlist with its YouTube link gets the file instead. */
     fun replaceStream(streamId: String, path: String) {
-        var file: Song? = null
-        for (list in all()) {
-            if (list.songs.none { it.isStream && it.streamId == streamId }) continue
-            val f = file ?: (Library.get(path) ?: Library.read(path)).also { file = it }
-            write(list.name, list.songs.map { if (it.isStream && it.streamId == streamId) f else it })
-        }
+        val file by lazy { Library.get(path) ?: Library.read(path) }
+        replace({ it.isStream && it.streamId == streamId }) { file }
+    }
+
+    /** Every playlist naming a song that [match] picks names [with] instead. */
+    @Synchronized
+    fun replace(match: (Song) -> Boolean, with: () -> Song) {
+        for (list in all()) if (list.songs.any(match)) write(list.name, list.songs.map { if (match(it)) with() else it })
     }
 
     /** A free playlist name: [name], or with " 2", " 3"... after it. */
@@ -191,8 +198,10 @@ object Playlists {
         val have = list.songs.filter { it.isStream }.map { it.streamId }.toSet()
         val names = list.songs.map { it.nameKey }.toSet()
         val added = songs.filter { it.streamId !in list.seen && it.streamId !in have && it.nameKey !in names }
-        val current = get(name) ?: return 0
-        write(name, current.songs + added, source to (current.seen + songs.map { it.streamId }))
+        synchronized(this) {
+            val current = get(name) ?: return 0
+            write(name, current.songs + added, source to (current.seen + songs.map { it.streamId }))
+        }
         return added.size
     }
 
@@ -202,14 +211,17 @@ object Playlists {
     fun validName(name: String) = name.trim().let { it.isNotEmpty() && it.length <= 80 && it.none { c -> c in "\\/:*?\"<>|" } && !it.endsWith(".") }
     fun exists(name: String) = fileOf(name.trim()).exists()
     fun create(name: String, songs: List<Song> = emptyList()) = write(name.trim(), songs)
+    @Synchronized
     fun add(name: String, songs: List<Song>) = write(name, (get(name)?.songs ?: emptyList()) + songs)
 
+    @Synchronized
     fun removeAt(name: String, indexes: Collection<Int>) {
         val list = get(name)?.songs?.toMutableList() ?: return
         indexes.sortedDescending().forEach { if (it in list.indices) list.removeAt(it) }
         write(name, list)
     }
 
+    @Synchronized
     fun move(name: String, from: Int, to: Int) {
         val list = get(name)?.songs?.toMutableList() ?: return
         if (from !in list.indices || to !in list.indices || from == to) return
@@ -236,6 +248,7 @@ object Playlists {
     fun favoriteKeys(): Set<String> = favorites ?: (runCatching { get(FAVORITES)?.songs?.map { it.key }?.toSet() }.getOrNull() ?: emptySet()).also { favorites = it }
     fun isFavorite(song: Song) = song.key in favoriteKeys()
 
+    @Synchronized
     fun setFavorite(song: Song, on: Boolean) {
         val list = (get(FAVORITES)?.songs ?: emptyList()).filter { it.key != song.key }.toMutableList()
         if (on) list += song
@@ -335,7 +348,12 @@ object Stats {
     fun played(song: Song) {
         val e = all[song.key] ?: Entry()
         all[song.key] = Entry(e.plays + 1, System.currentTimeMillis())
-        runCatching { file.writeText(json.encodeToString<Map<String, Entry>>(all.toMap())) }
+        runCatching {
+            // whole or not at all: the app can be stopped at any moment
+            val tmp = File(file.parentFile, file.name + ".tmp")
+            tmp.writeText(json.encodeToString<Map<String, Entry>>(all.toMap()))
+            tmp.renameTo(file)
+        }
         _changed.value = System.nanoTime()
     }
 }

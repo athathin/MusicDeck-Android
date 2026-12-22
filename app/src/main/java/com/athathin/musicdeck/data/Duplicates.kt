@@ -41,8 +41,7 @@ object Duplicates {
     fun keep(keep: Song, others: List<Song>): List<String> {
         val drop = others.filter { it.id != keep.id && !it.isStream }
         val ids = drop.map { it.id }.toSet()
-        for (list in Playlists.all().filter { p -> p.songs.any { it.id in ids } })
-            Playlists.write(list.name, list.songs.map { if (it.id in ids) keep else it })
+        Playlists.replace({ it.id in ids }) { keep }
         val keptLrc = File(File(keep.id).parentFile, File(keep.id).nameWithoutExtension + ".lrc")
         val gone = ArrayList<String>()
         for (s in drop) {

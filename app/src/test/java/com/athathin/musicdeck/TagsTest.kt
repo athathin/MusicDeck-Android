@@ -130,6 +130,7 @@ class TagsTest {
         // another device saving it a minute ago means its copy is probably on its way
         assertFalse(SavedLinks.savedElsewhereJustNow(song.id))
         File(root, ".musicdeck/saved/pc-desk.tsv").writeText("Downloads/x.m4a\tsc:a/b\t${System.currentTimeMillis()}\n")
+        File(root, ".musicdeck/saved/pc-desk.tsv").setLastModified(System.currentTimeMillis() - 3600_000)   // (synced: older than this phone's)
         assertTrue(SavedLinks.savedElsewhereJustNow("sc:a/b"))
         assertNull(SavedLinks.streamFor(File(root, "Elsewhere.mp3").path))
         root.deleteRecursively()

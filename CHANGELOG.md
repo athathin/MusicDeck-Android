@@ -3,6 +3,14 @@
 What changed in each version of MusicDeck. The newest version is always on the
 [releases page](https://github.com/athathin/MusicDeck-Android/releases/latest), and MusicDeck installs it by itself (Settings › System).
 
+## 0.3.2 (22 Dec 2026)
+
+Fixed:
+- Changing a playlist at the moment a download finished could lose one of the two changes: both now stay.
+- The play counts can no longer be lost when the app is stopped while saving them.
+- A song saved on your other device could be missed until MusicDeck was restarted, when its list arrived through SyncDeck with an older
+  time.
+
 ## 0.3.1 (19 Dec 2026)
 
 Changed:
