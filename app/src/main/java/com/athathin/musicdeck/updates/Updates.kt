@@ -53,6 +53,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 /** The app's colors, for the Updates section and the release notes dialog. */
 data class UpdateColors(val background: Color, val panel: Color, val line: Color, val text: Color, val muted: Color, val accent: Color)
@@ -111,9 +112,14 @@ object Updates {
         // after an update: this version's notes, once
         val now = updater.current
         val seen = prefs.getString("seen", null)
-        prefs.edit().putString("seen", now).apply()
-        if (seen != null && seen != now && showNotes)
-            scope.launch { updater.notesOf(now)?.let { notes = NotesShown(it, afterUpdate = true) } }
+        fun seen() = prefs.edit().putString("seen", now).apply()
+        if (seen == null || seen == now || !showNotes) seen()
+        else scope.launch {
+            try {
+                updater.notesOf(now)?.let { notes = NotesShown(it, afterUpdate = true) }
+                seen()
+            } catch (_: IOException) { }   // GitHub can't be asked now: at the next start
+        }
 
         if (selfUpdate && auto && System.currentTimeMillis() - prefs.getLong("checked", 0) > 20 * 3600_000L)
             scope.launch { delay(5_000); check(quiet = true) }
@@ -172,9 +178,13 @@ object Updates {
     fun showCurrentNotes() {
         status = "Getting the release notes…"
         scope.launch {
-            val release = updater.notesOf(updater.current)
-            if (release == null) status = "There are no release notes of $app ${updater.current} on GitHub."
-            else { status = ""; notes = NotesShown(release, afterUpdate = false) }
+            try {
+                val release = updater.notesOf(updater.current)
+                if (release == null) status = "There are no release notes of $app ${updater.current} on GitHub."
+                else { status = ""; notes = NotesShown(release, afterUpdate = false) }
+            } catch (e: IOException) {
+                status = "Couldn't get the release notes: ${e.message ?: "no connection"}."
+            }
         }
     }
 

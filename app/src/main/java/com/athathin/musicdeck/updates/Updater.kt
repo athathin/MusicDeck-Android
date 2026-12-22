@@ -47,26 +47,15 @@ class Updater(private val context: Context, val app: String) {
     val current: String
         get() = (context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0").substringBefore('-')
 
-    /** The latest release. Throws [IOException] when GitHub can't be reached. */
-    suspend fun latest(): Release = get("https://api.github.com/repos/$repo/releases/latest")
-        ?: throw IOException("There is no release on GitHub yet")
+    private val releases = Releases(http, repo, app)
 
-    /** The release of [version] (its notes), null when there is none. */
-    suspend fun notesOf(version: String): Release? = runCatching { get("https://api.github.com/repos/$repo/releases/tags/v$version") }.getOrNull()
+    /** The latest release. Throws [IOException] when GitHub can't be reached. */
+    suspend fun latest(): Release = releases.latest(current)
+
+    /** The release of [version] (its notes), null when there is none. Throws [IOException] when GitHub can't be reached. */
+    suspend fun notesOf(version: String): Release? = releases.notesOf(version)
 
     fun isUpdate(release: Release) = release.apkUrl != null && release.version != current
-
-    private suspend fun get(url: String): Release? = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(url)
-            .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "$app-Android")   // (GitHub wants one; nothing about the user)
-            .build()
-        http.newCall(request).execute().use { response ->
-            if (response.code == 404) return@withContext null
-            if (!response.isSuccessful) throw IOException("GitHub answered ${response.code}")
-            parse(response.body?.string().orEmpty(), apkName)
-        }
-    }
 
     /** Downloads the release's APK (progress 0..1 as it goes) and checks it. Returns the checked file. */
     suspend fun download(release: Release, progress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
