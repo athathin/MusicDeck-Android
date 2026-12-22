@@ -57,7 +57,7 @@ object Playlists {
         val seen = HashSet<String>()
         val charset = if (file.extension.equals("m3u", true)) Charsets.ISO_8859_1 else Charsets.UTF_8
         for (raw in file.readLines(charset)) {
-            val line = raw.trim().trimStart('﻿')
+            val line = raw.trim().trimStart('\uFEFF')
             if (line.isEmpty()) continue
             if (line.startsWith("#EXTINF:", true)) {
                 val comma = line.indexOf(',')

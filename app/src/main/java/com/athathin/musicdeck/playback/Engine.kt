@@ -278,9 +278,6 @@ object Engine {
         return PlaybackParameters(speed, if (t == null || t.keepPitch) 1f else speed)
     }
 
-    /** The playing song's own speed (1: as it is). */
-    val songSpeed: Double get() = trim?.speed ?: 1.0
-
     /** The speed window's slider: the playing song plays like this until it's saved or put back ([trimChanged]). */
     fun previewSpeed(speed: Double, keepPitch: Boolean) {
         player.playbackParameters = params(com.athathin.musicdeck.data.Trim(0, null, speed, keepPitch))
@@ -442,8 +439,6 @@ object Engine {
         position = player.currentPosition / 1000.0,
         playing = player.isPlaying,
     )
-
-    fun currentId(): String? = current()?.id
 
     /** A queue from the PC: songs found here play from where the PC was. Returns how many were found. */
     fun load(q: LinkQueue, root: File, play: Boolean): Int {
