@@ -84,12 +84,11 @@ object OggOpus {
         val temp = File(file.parentFile, ".pending-tags-" + file.name)
         try {
             temp.writeBytes(out.toByteArray())
-            if (!file.delete() || !temp.renameTo(file)) { temp.delete(); return false }
+            return Tags.replace(temp, file)
         } catch (e: IOException) {
             temp.delete()
             return false
         }
-        return true
     }
 
     /** The comments with an edit applied (names as TagLib and Android read them). */

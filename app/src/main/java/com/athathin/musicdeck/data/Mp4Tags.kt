@@ -44,11 +44,7 @@ object Mp4Tags {
                 copy(src, moov.start + moov.size, src.length() - (moov.start + moov.size), out)
             }
         }
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            if (!tmp.renameTo(file)) { tmp.delete(); return false }
-        }
-        return true
+        return Tags.replace(tmp, file)
     }
 
     private fun copy(src: RandomAccessFile, from: Long, count: Long, out: java.io.OutputStream) {

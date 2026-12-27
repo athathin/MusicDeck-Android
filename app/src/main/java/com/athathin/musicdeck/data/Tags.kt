@@ -33,5 +33,18 @@ object Tags {
         }
     }
 
+    /** Puts [new] in [song]'s place. False when it can't: the song then stays as it was ([new] goes). */
+    internal fun replace(new: File, song: File): Boolean {
+        if (new.renameTo(song)) return true
+        // some storage doesn't rename over a file that's there: the old one steps aside, and comes back if this fails too
+        val old = File(song.parentFile, ".pending-old-" + song.name)
+        if (song.renameTo(old)) {
+            if (new.renameTo(song)) { old.delete(); return true }
+            old.renameTo(song)
+        }
+        new.delete()
+        return false
+    }
+
     fun isPng(b: ByteArray) = b.size > 4 && b[0] == 0x89.toByte() && b[1] == 'P'.code.toByte() && b[2] == 'N'.code.toByte()
 }

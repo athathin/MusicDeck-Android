@@ -3,6 +3,11 @@
 What changed in each version of MusicDeck. The newest version is always on the
 [releases page](https://github.com/athathin/MusicDeck-Android/releases/latest), and MusicDeck installs it by itself (Settings › System).
 
+## 0.3.4 (27 Dec 2026)
+
+Fixed:
+- When a song's details can't be saved, the song always stays as it was: on some storage it could be lost.
+
 ## 0.3.3 (22 Dec 2026)
 
 Changed:

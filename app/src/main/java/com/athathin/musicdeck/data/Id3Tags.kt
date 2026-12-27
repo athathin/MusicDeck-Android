@@ -67,11 +67,7 @@ object Id3Tags {
                 while (true) { val n = src.read(buf); if (n < 0) break; out.write(buf, 0, n) }
             }
         }
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            if (!tmp.renameTo(file)) { tmp.delete(); return false }
-        }
-        return true
+        return Tags.replace(tmp, file)
     }
 
     /**
